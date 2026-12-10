@@ -1,0 +1,103 @@
+services:
+  db_main:
+    image: mysql:8.0
+    container_name: db_microservices
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: root_password
+    ports:
+      - "3310:3306"          # Đổi sang 3310 để tránh xung đột với MySQL native (3306) và container cũ (3307)
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./db-init:/docker-entrypoint-initdb.d
+    networks:
+      - app-network
+    restart: on-failure
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-proot_password"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  api_gateway:
+    build:
+      context: ./api_gateway
+      dockerfile: Dockerfile
+    container_name: api_gateway
+    ports:
+      - "9000:8000"
+    depends_on:
+      exercise_service:
+        condition: service_started
+      learning_service:
+        condition: service_started
+      auth_service:
+        condition: service_started
+    networks:
+      - app-network
+    restart: on-failure
+
+  exercise_service:
+    build:
+      context: ./Exercise
+      dockerfile: Dockerfile
+    container_name: exercise_microservice
+    environment:
+      - DB_HOST=db_main
+      - DB_NAME=bai_tap
+      - DB_USER=root
+      - DB_PASSWORD=root_password
+      - SECRET_KEY=sdkjhfshdif-sd-gf-wse-s
+      - ALGORITHM=HS256
+    depends_on:
+      db_main:
+        condition: service_healthy   # Chờ MySQL thực sự sẵn sàng (healthcheck passed)
+    networks:
+      - app-network
+    restart: on-failure
+
+  learning_service:
+    build:
+      context: ./Learning
+      dockerfile: Dockerfile
+    container_name: learning_microservice
+    environment:
+      - DB_HOST=db_main
+      - DB_NAME=hoc_tap
+      - DB_USER=root
+      - DB_PASSWORD=root_password
+      - SECRET_KEY=sdkjhfshdif-sd-gf-wse-s
+      - ALGORITHM=HS256
+    depends_on:
+      db_main:
+        condition: service_healthy
+    networks:
+      - app-network
+    restart: on-failure
+
+  auth_service:
+    build:
+      context: ./LuanVan
+      dockerfile: Dockerfile
+    container_name: auth_microservice
+    environment:
+      - DB_HOST=db_main
+      - DB_NAME=nguoi_dung
+      - DB_USER=root
+      - DB_PASSWORD=root_password
+      - SECRET_KEY=sdkjhfshdif-sd-gf-wse-s
+      - ALGORITHM=HS256
+    depends_on:
+      db_main:
+        condition: service_healthy
+    networks:
+      - app-network
+    restart: on-failure
+
+volumes:
+  db_data:
+
+networks:
+  app-network:
+    driver: bridge
